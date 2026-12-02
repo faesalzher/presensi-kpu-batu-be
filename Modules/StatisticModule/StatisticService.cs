@@ -927,6 +927,21 @@ namespace presensi_kpu_batu_be.Modules.StatisticModule
                 .GroupBy(x => (x.UserId, x.Date))
                 .ToDictionary(g => g.Key, g => g.First());
 
+            if (isPpnpnSheet && users.Count == 1)
+            {
+                BuildCompactPpnpnSheet(
+                    ws,
+                    users[0],
+                    startDate,
+                    endDate,
+                    holidaySet,
+                    d => attMap.TryGetValue((users[0].Guid, d), out var r) ? (r.CheckInTime, r.CheckOutTime, r.Status) : (null, null, null),
+                    tz,
+                    sekretaris?.FullName,
+                    sekretaris?.Nip);
+                return;
+            }
+
             var row = 4;
 
             for (var d = startDate; d <= endDate; d = d.AddDays(1))
@@ -1149,6 +1164,149 @@ namespace presensi_kpu_batu_be.Modules.StatisticModule
             ws.Columns(7, 10).Width = 3;
             // Widen the right-side area so signature + legend text doesn't get cut
             ws.Columns().Style.Font.FontName = "Calibri";
+        }
+
+        // PPNPN hanya 1 orang: satu tabel per periode (1 baris per hari) dan satu blok tanda tangan atasan.
+        private static void BuildCompactPpnpnSheet(
+            IXLWorksheet ws,
+            User user,
+            DateOnly startDate,
+            DateOnly endDate,
+            HashSet<DateOnly> holidaySet,
+            Func<DateOnly, (DateTime? In, DateTime? Out, string? Status)> getAttendance,
+            TimeZoneInfo tz,
+            string? atasanName,
+            string? atasanNip)
+        {
+            var id = new CultureInfo("id-ID");
+            const int lastCol = 10;
+
+            ws.Style.Font.FontSize = 11;
+            ws.Style.Font.FontName = "Calibri";
+            ws.PageSetup.PageOrientation = XLPageOrientation.Portrait;
+            ws.PageSetup.FitToPages(1, 0);
+            ws.PageSetup.SetRowsToRepeatAtTop(1, 5);
+
+            // 3 baris kosong sebagai spasi sebelum judul
+            var row = 4;
+            ws.Cell(row, 1).Value = "ABSENSI PEGAWAI";
+            ws.Range(row, 1, row, lastCol).Merge();
+            ws.Cell(row, 1).Style.Font.Bold = true;
+            ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            row++;
+
+            ws.Cell(row, 1).Value = "PPNPN KOMISI PEMILIHAN UMUM KOTA BATU";
+            ws.Range(row, 1, row, lastCol).Merge();
+            ws.Cell(row, 1).Style.Font.Bold = true;
+            ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            row += 2;
+
+            var periodText = startDate.Year == endDate.Year && startDate.Month == endDate.Month
+                ? startDate.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", id).ToUpperInvariant()
+                : $"{startDate.ToDateTime(TimeOnly.MinValue).ToString("d MMMM yyyy", id)} - {endDate.ToDateTime(TimeOnly.MinValue).ToString("d MMMM yyyy", id)}".ToUpperInvariant();
+
+            ws.Cell(row, 1).Value = $"NAMA          :  {user.FullName}";
+            ws.Range(row, 1, row, lastCol).Merge();
+            ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+            row++;
+            ws.Cell(row, 1).Value = $"PERIODE    :  {periodText}";
+            ws.Range(row, 1, row, lastCol).Merge();
+            ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+            row += 2;
+
+            // Header
+            ws.Cell(row, 1).Value = "NO";
+            ws.Range(row, 1, row + 1, 1).Merge();
+            ws.Cell(row, 2).Value = "HARI / TANGGAL";
+            ws.Range(row, 2, row + 1, 2).Merge();
+            ws.Cell(row, 3).Value = "DATANG";
+            ws.Range(row, 3, row, 4).Merge();
+            ws.Cell(row + 1, 3).Value = "PUKUL";
+            ws.Cell(row + 1, 4).Value = "PARAF";
+            ws.Cell(row, 5).Value = "PULANG";
+            ws.Range(row, 5, row, 6).Merge();
+            ws.Cell(row + 1, 5).Value = "PUKUL";
+            ws.Cell(row + 1, 6).Value = "PARAF";
+            ws.Cell(row, 7).Value = "KETERANGAN";
+            ws.Range(row, 7, row, 10).Merge();
+            ws.Cell(row + 1, 7).Value = "C";
+            ws.Cell(row + 1, 8).Value = "S";
+            ws.Cell(row + 1, 9).Value = "DL";
+            ws.Cell(row + 1, 10).Value = "TK";
+
+            var header = ws.Range(row, 1, row + 1, lastCol);
+            header.Style.Font.Bold = true;
+            header.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            header.Style.Fill.BackgroundColor = XLColor.FromArgb(0xF2, 0xF2, 0xF2);
+            header.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            header.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+            row += 2;
+
+            var no = 1;
+            for (var d = startDate; d <= endDate; d = d.AddDays(1))
+            {
+                var dt = d.ToDateTime(TimeOnly.MinValue);
+                if (dt.DayOfWeek == DayOfWeek.Saturday || dt.DayOfWeek == DayOfWeek.Sunday)
+                    continue;
+                if (holidaySet.Contains(d))
+                    continue;
+
+                var (checkIn, checkOut, status) = getAttendance(d);
+
+                ws.Cell(row, 1).Value = no++;
+                ws.Cell(row, 2).Value = dt.ToString("dddd, d MMMM yyyy", id);
+                ws.Cell(row, 3).Value = FormatTimeHm(checkIn, tz);
+                ws.Cell(row, 5).Value = FormatTimeHm(checkOut, tz);
+
+                ws.Cell(row, 7).Value = string.Equals(status, nameof(WorkingStatus.ON_LEAVE), StringComparison.OrdinalIgnoreCase) ? "v" : "";
+                ws.Cell(row, 8).Value = string.Equals(status, nameof(WorkingStatus.SICK), StringComparison.OrdinalIgnoreCase) ? "v" : "";
+                ws.Cell(row, 9).Value = string.Equals(status, nameof(WorkingStatus.OFFICIAL_TRAVEL), StringComparison.OrdinalIgnoreCase) ? "v" : "";
+                ws.Cell(row, 10).Value = string.IsNullOrWhiteSpace(status) || string.Equals(status, nameof(WorkingStatus.ABSENT), StringComparison.OrdinalIgnoreCase) ? "v" : "";
+
+                var range = ws.Range(row, 1, row, lastCol);
+                range.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                range.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+                range.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                ws.Cell(row, 2).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+                ws.Range(row, 3, row, lastCol).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                ws.Range(row, 7, row, 10).Style.Font.Bold = true;
+                ws.Row(row).Height = 20;
+                row++;
+            }
+
+            // Satu blok tanda tangan atasan saja
+            row += 2;
+
+            var signStart = row;
+            void SignLine(string text)
+            {
+                ws.Cell(row, 1).Value = text;
+                ws.Range(row, 1, row, 2).Merge();
+                row++;
+            }
+
+            SignLine("MENGETAHUI");
+            SignLine("SEKRETARIS KOMISI PEMILIHAN UMUM");
+            SignLine("KOTA BATU");
+            row += 4; // ruang tanda tangan
+            SignLine(atasanName ?? "");
+            SignLine(string.IsNullOrWhiteSpace(atasanNip) ? "NIP." : $"NIP. {atasanNip}");
+
+            ws.Range(signStart, 1, row - 1, 2).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+
+            row += 1;
+            ws.Cell(row, 1).Value = "Keterangan: C = Cuti, S = Sakit, DL = Dinas Luar, TK = Tanpa Keterangan";
+            ws.Range(row, 1, row, lastCol).Merge();
+            ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+
+            ws.Column(1).Width = 5;
+            ws.Column(2).Width = 34;
+            ws.Columns(3, 6).Width = 10;
+            ws.Columns(7, 10).Width = 4;
+
+            ws.PageSetup.PrintAreas.Add(ws.Range(1, 1, row, lastCol).RangeAddress.ToStringRelative());
         }
 
         private StatisticSummary ProcessStatistic(
