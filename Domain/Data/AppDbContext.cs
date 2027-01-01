@@ -26,6 +26,7 @@ public class AppDbContext : DbContext
     public DbSet<SchedulerLog> SchedulerLogs { get; set; }
     public DbSet<GeolocationValidationLog> GeolocationValidationLogs { get; set; }
     public DbSet<UserFcmToken> UserFcmTokens { get; set; }
+    public DbSet<DailyPerformance> DailyPerformance { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -79,6 +80,14 @@ public class AppDbContext : DbContext
         {
             builder.Property(x => x.Status)
                    .HasConversion<string>();
+        });
+
+        modelBuilder.Entity<DailyPerformance>(builder =>
+        {
+            builder.HasOne(x => x.User)
+                   .WithMany()
+                   .HasForeignKey(x => x.UserId)
+                   .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<LeaveRequest>(builder =>

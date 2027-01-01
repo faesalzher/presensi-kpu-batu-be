@@ -13,6 +13,7 @@ using presensi_kpu_batu_be.Modules.TunjanganModule;
 using System.Text;
 using presensi_kpu_batu_be.Modules.SystemSettingModule;
 using presensi_kpu_batu_be.Modules.PushNotificationModule;
+using presensi_kpu_batu_be.Modules.PerformanceModule;
 using FirebaseAdmin;
 using Google.Apis.Auth.OAuth2;
 
@@ -205,6 +206,7 @@ builder.Services.AddScoped<IGoogleDriveService, GoogleDriveService>();
 builder.Services.AddScoped<ITunjanganService, TunjanganService>();
 builder.Services.AddScoped<ISchedulerService, SchedulerService>();
 builder.Services.AddScoped<IPushNotificationService, PushNotificationService>();
+builder.Services.AddScoped<IPerformanceService, PerformanceService>();
 builder.Services.AddScoped<presensi_kpu_batu_be.Modules.RevisionModule.IRevisionService, presensi_kpu_batu_be.Modules.RevisionModule.RevisionService>();
 builder.Services.AddScoped<PushSenderService>();
 

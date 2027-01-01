@@ -5,16 +5,19 @@ using presensi_kpu_batu_be.Domain.Enums;
 using presensi_kpu_batu_be.Modules.GoogleDriveModule;
 using presensi_kpu_batu_be.Modules.LeaveRequestModule.Dto;
 using presensi_kpu_batu_be.Modules.FileMoudle.Dto;
+using presensi_kpu_batu_be.Modules.PerformanceModule;
 
 public class LeaveRequestService : ILeaveRequestService
 {
     private readonly AppDbContext _context;
     private readonly IConfiguration _config;
     private readonly ITimeProviderService _timeProviderService;
+    private readonly IPerformanceService _performanceService;
 
     public LeaveRequestService(AppDbContext context, ITimeProviderService timeProviderService,
-        IConfiguration config)
+        IConfiguration config, IPerformanceService performanceService)
     {
+        _performanceService = performanceService;
         _config = config;
         _timeProviderService = timeProviderService; 
         _context = context;
@@ -542,6 +545,9 @@ public class LeaveRequestService : ILeaveRequestService
                     attendance.CheckOutPhotoId = null;
                 }
             }
+
+            await _performanceService.SaveWithLeaveRecordsAsync(leave, workingDates);
+            return leave;
         }
 
         await _context.SaveChangesAsync();
